@@ -1,0 +1,1481 @@
+<!DOCTYPE html>
+<!-- ═══════════════════════════════════════════════════════════════════════
+  ТРЕНАЖЁР «ПРАКТИКА НА СТАНЦИИ ФРИТЮР» — БК База
+  Собран на дизайн-системе KU (см. ku-design-system/AGENTS.md).
+
+  СТРУКТУРА: старт → задание 1 (наггетсы) → задание 2 (картофель) →
+  мини-вопрос → задание 3 (четыре ситуации «верно / остановить») → финал.
+  Каждый экран — <div class="ku-page" id="ku-page-*">, переключает kuNavigate.
+
+  МЕХАНИКА ЗАДАНИЙ 1–2: карточки действий перемешаны и лежат вперемешку с
+  карточками-ловушками. Ученик выбирает их по очереди; верная встаёт в
+  цепочку приготовления, ловушка гаснет с разбором, верная не в свой черёд —
+  подсказка без ответа. Ошибка ничего не блокирует (docs/MECHANICS.md §3).
+
+  ГРАФИКА: всё нарисовано инлайн-SVG на токенах ДС — перекрашивается вместе
+  с темой и подразделом, работает офлайн. Карта сцен и промты для замены на
+  фото/3D — в assets/ART-PROMPTS.md; в разметке слоты помечены «AI-ART».
+═══════════════════════════════════════════════════════════════════════ -->
+<html lang="ru" data-audience="bk-base" data-direction="" data-ku-course="ku-stanciya-frityur">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Практика на станции Фритюр</title>
+  <link rel="stylesheet" href="css/kuds.css">
+  <style>
+  /* ════════════════════════════════════════════════════════════════════
+     ЛОКАЛЬНЫЕ ЭЛЕМЕНТЫ ТРЕНАЖЁРА (.fr-*)
+     Правило ДС: только токены --ku-*, никаких сырых цветов и px-отступов.
+     Цвета иллюстраций выводим из палитры через color-mix — тогда сцены
+     живут и в тёмной теме, и при смене подраздела.
+     ════════════════════════════════════════════════════════════════════ */
+  :root {
+    --fr-steel:      color-mix(in srgb, var(--ku__ink-400) 18%, var(--ku-card));
+    --fr-steel-2:    color-mix(in srgb, var(--ku__ink-400) 34%, var(--ku-card));
+    --fr-steel-3:    color-mix(in srgb, var(--ku__ink-400) 52%, var(--ku-card));
+    --fr-line:       color-mix(in srgb, var(--ku__ink-500) 60%, transparent);
+    --fr-oil:        color-mix(in srgb, var(--ku__amber-400) 55%, var(--ku-card));
+    --fr-oil-2:      color-mix(in srgb, var(--ku__amber-400) 80%, var(--ku__flame-600));
+    --fr-heat:       color-mix(in srgb, var(--ku__flame-500) 22%, var(--ku-card));
+    --fr-blue:       var(--ku__sky-500);
+    --fr-blue-soft:  color-mix(in srgb, var(--ku__sky-500) 22%, var(--ku-card));
+    --fr-red:        var(--ku__ember-500);
+    --fr-red-soft:   color-mix(in srgb, var(--ku__ember-500) 20%, var(--ku-card));
+    --fr-crumb:      var(--ku__amber-400);
+    --fr-crumb-2:    color-mix(in srgb, var(--ku__amber-400) 70%, var(--ku__flame-600));
+  }
+
+  /* — Сцена: иллюстрация в рамке — */
+  .fr-scene {
+    position: relative;
+    border-radius: var(--ku-radius-l);
+    overflow: hidden;
+    border: 1px solid var(--ku-border-soft);
+    box-shadow: var(--ku-shadow-s);
+    background: var(--ku-surface);
+  }
+  .fr-scene > svg { display: block; width: 100%; height: auto; }
+  .fr-scene__cap {
+    position: absolute; inset: auto 0 0 0;
+    padding: 0.5em 0.9em;
+    font-size: 0.72rem; letter-spacing: 0.04em; text-transform: uppercase;
+    font-weight: 700;
+    color: var(--ku-text-on-dark);
+    background: linear-gradient(to top, color-mix(in srgb, var(--ku__ink-900) 74%, transparent), transparent);
+  }
+
+  /* — Задание-последовательность: цепочка слева, действия справа — */
+  .fr-seq { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--ku-gap-m); align-items: start; }
+  /* Цепочка — ориентир: на широком экране она держится в поле зрения,
+     пока ученик листает длинный список действий. */
+  @media (min-width: 721px) { .fr-seq > :first-child { position: sticky; top: var(--ku-space-l); } }
+  @media (max-width: 720px) { .fr-seq { grid-template-columns: 1fr; } }
+  .fr-col__head {
+    display: flex; align-items: baseline; justify-content: space-between; gap: 0.6em;
+    margin-bottom: var(--ku-space-2xs);
+  }
+  .fr-col__title {
+    font-size: 0.74rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase;
+    color: var(--ku-text-muted);
+  }
+  .fr-col__count { font-size: 0.74rem; font-weight: 700; color: var(--ku-brand-strong); font-variant-numeric: tabular-nums; }
+
+  /* Цепочка приготовления: шесть слотов, заполняются по одному */
+  .fr-chain { display: grid; gap: 0.4em; }
+  .fr-slot {
+    display: flex; align-items: center; gap: 0.7em;
+    min-height: 3.2em;
+    padding: 0.55em 0.8em;
+    border-radius: var(--ku-radius-m);
+    border: 1.5px dashed var(--ku-border);
+    background: var(--ku-surface);
+    color: var(--ku-text-muted);
+    font-size: 0.85rem; line-height: 1.35;
+    transition: background-color var(--ku-dur-base) var(--ku-ease),
+                border-color var(--ku-dur-base) var(--ku-ease),
+                color var(--ku-dur-base) var(--ku-ease);
+  }
+  .fr-slot__num {
+    flex-shrink: 0; width: 1.7em; height: 1.7em;
+    display: grid; place-items: center;
+    border-radius: var(--ku-radius-pill);
+    background: var(--ku-surface-2); color: var(--ku-text-muted);
+    font-size: 0.78rem; font-weight: 700;
+  }
+  .fr-slot__ico { flex-shrink: 0; width: 2em; height: 2em; display: none; }
+  .fr-slot.correct {
+    border-style: solid;
+    border-color: color-mix(in srgb, var(--ku-success) 40%, transparent);
+    background: var(--ku-success-soft);
+    color: var(--ku-text);
+  }
+  .fr-slot.correct .fr-slot__num { background: var(--ku-success); color: var(--ku__white); }
+  .fr-slot.correct .fr-slot__ico { display: block; }
+  .fr-slot.next {
+    border-color: color-mix(in srgb, var(--ku-brand) 55%, transparent);
+    background: var(--ku-brand-soft);
+    color: var(--ku-brand-strong);
+  }
+  .fr-slot.next .fr-slot__num { background: var(--ku-brand); color: var(--ku-brand-on); }
+
+  /* Карточки действий */
+  .fr-pool { display: grid; gap: 0.5em; }
+  .fr-card {
+    display: flex; align-items: center; gap: 0.7em;
+    width: 100%; text-align: left;
+    padding: 0.6em 0.8em;
+    border-radius: var(--ku-radius-m);
+    border: 1.5px solid var(--ku-border);
+    background: var(--ku-card);
+    color: var(--ku-text);
+    font: inherit; font-size: 0.88rem; line-height: 1.35;
+    cursor: pointer;
+    box-shadow: var(--ku-shadow-xs);
+    transition: transform var(--ku-dur-fast) var(--ku-ease-out),
+                border-color var(--ku-dur-fast) var(--ku-ease),
+                box-shadow var(--ku-dur-fast) var(--ku-ease),
+                opacity var(--ku-dur-base) var(--ku-ease);
+  }
+  .fr-card:hover:not(:disabled) {
+    transform: translateY(-2px);
+    border-color: color-mix(in srgb, var(--ku-brand) 60%, var(--ku-border));
+    box-shadow: var(--ku-shadow-s);
+  }
+  .fr-card__ico { flex-shrink: 0; width: 2.4em; height: 2.4em; display: block; }
+  .fr-card__text { flex: 1; min-width: 0; }
+  .fr-card.wrong { animation: ku-shake 0.4s var(--ku-ease); border-color: var(--ku-danger); }
+  .fr-card:disabled { cursor: default; opacity: 0.45; box-shadow: none; }
+  .fr-card.rejected { border-style: dashed; border-color: var(--ku-danger); background: var(--ku-danger-soft); }
+  .fr-card.done { display: none; }
+
+  /* — Инструменты станции: подпись под пиктограммой — */
+  .fr-tools { display: flex; flex-wrap: wrap; gap: var(--ku-gap-s); }
+  .fr-tool {
+    display: inline-flex; align-items: center; gap: 0.5em;
+    padding: 0.35em 0.9em 0.35em 0.4em;
+    border-radius: var(--ku-radius-pill);
+    background: var(--ku-surface);
+    border: 1px solid var(--ku-border-soft);
+    font-size: 0.8rem; font-weight: 700; color: var(--ku-text-soft);
+  }
+  .fr-tool svg { width: 2.1em; height: 2.1em; display: block; }
+
+  /* — Ситуация задания 3: сцена + два вердикта — */
+  .fr-verdicts { display: grid; grid-template-columns: 1fr 1fr; gap: var(--ku-gap-s); }
+  @media (max-width: 560px) { .fr-verdicts { grid-template-columns: 1fr; } }
+  .fr-verdict {
+    display: flex; align-items: center; gap: 0.7em;
+    padding: 0.9em 1em;
+    border-radius: var(--ku-radius-m);
+    border: 1.5px solid var(--ku-border);
+    background: var(--ku-card);
+    color: var(--ku-text);
+    font: inherit; font-weight: 700; font-size: 0.95rem;
+    cursor: pointer;
+    box-shadow: var(--ku-shadow-xs);
+    transition: transform var(--ku-dur-fast) var(--ku-ease-out),
+                border-color var(--ku-dur-fast) var(--ku-ease),
+                box-shadow var(--ku-dur-fast) var(--ku-ease);
+  }
+  .fr-verdict:hover:not(:disabled) {
+    transform: translateY(-2px);
+    border-color: color-mix(in srgb, var(--ku-brand) 60%, var(--ku-border));
+    box-shadow: var(--ku-shadow-s);
+  }
+  .fr-verdict .ku-ico { flex-shrink: 0; color: var(--ku-text-muted); }
+  .fr-verdict.correct { border-color: var(--ku-success); background: var(--ku-success-soft); }
+  .fr-verdict.correct .ku-ico { color: var(--ku-success); }
+  .fr-verdict.wrong { animation: ku-shake 0.4s var(--ku-ease); border-color: var(--ku-danger); }
+  .fr-verdict:disabled { cursor: default; opacity: 0.5; }
+  .fr-verdict.correct:disabled { opacity: 1; }
+
+  /* Точки-бусины: какая из четырёх ситуаций идёт сейчас */
+  .fr-dots { display: flex; gap: 0.4em; }
+  .fr-dot {
+    width: 0.55em; height: 0.55em; border-radius: var(--ku-radius-pill);
+    background: var(--ku-border); transition: background-color var(--ku-dur-base) var(--ku-ease);
+  }
+  .fr-dot.next { background: var(--ku-brand); }
+  .fr-dot.correct { background: var(--ku-success); }
+
+  /* — Финал: правило щипцов и чек-лист — */
+  .fr-rules { display: grid; gap: 0.6em; }
+  .fr-rule {
+    display: flex; align-items: center; gap: 0.9em;
+    padding: 0.7em 1em;
+    border-radius: var(--ku-radius-m);
+    background: var(--ku-card);
+    border: 1px solid var(--ku-border);
+    text-align: left;
+  }
+  .fr-rule svg { flex-shrink: 0; width: 3em; height: 3em; display: block; }
+  .fr-rule b { display: block; font-size: 0.95rem; }
+  .fr-rule span { font-size: 0.85rem; color: var(--ku-text-soft); }
+  .fr-done { display: grid; gap: 0.6em; text-align: left; }
+  .fr-done__item { display: flex; align-items: flex-start; gap: 0.7em; font-size: 0.98rem; }
+  .fr-done__item svg { color: var(--ku-success); flex-shrink: 0; margin-top: 0.15em; }
+  .fr-metrics { display: grid; grid-template-columns: 1fr 1fr; gap: var(--ku-gap-m); }
+  @media (max-width: 480px) { .fr-metrics { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+
+<!-- ═══ СПРАЙТ ИКОНОК ═══════════════════════════════════════════════════
+  Первый блок — Lucide из ku-design-system/icons (currentColor, ISC).
+  Второй блок — предметные пиктограммы станции, дорисованные в том же
+  стиле (viewBox 24, обводка 2, круглые концы): в Lucide их нет.
+═══════════════════════════════════════════════════════════════════════ -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <symbol id="i-flame" viewBox="0 0 24 24"><path d="M12 3q1 4 4 6.5t3 5.5a1 1 0 0 1-14 0 5 5 0 0 1 1-3 1 1 0 0 0 5 0c0-2-1.5-3-1.5-5q0-2 2.5-4"/></symbol>
+  <symbol id="i-right" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+  <symbol id="i-check-check" viewBox="0 0 24 24"><path d="M18 6 7 17l-5-5"/><path d="m22 10-7.5 7.5L13 16"/></symbol>
+  <symbol id="i-circle-check" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></symbol>
+  <symbol id="i-circle-alert" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 8v4"/><path d="M12 16h.01"/></symbol>
+  <symbol id="i-circle-x" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m15 9-6 6"/><path d="m9 9 6 6"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></symbol>
+  <symbol id="i-hand" viewBox="0 0 24 24"><path d="M18 11V6a2 2 0 0 0-4 0"/><path d="M14 10V4a2 2 0 0 0-4 0v2"/><path d="M10 10.5V6a2 2 0 0 0-4 0v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"/></symbol>
+  <symbol id="i-bulb" viewBox="0 0 24 24"><path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5"/><path d="M9 18h6"/><path d="M10 22h4"/></symbol>
+  <symbol id="i-trophy" viewBox="0 0 24 24"><path d="M10 14.66v1.626a2 2 0 0 1-.976 1.696A5 5 0 0 0 7 21.978"/><path d="M14 14.66v1.626a2 2 0 0 0 .976 1.696A5 5 0 0 1 17 21.978"/><path d="M18 9h1.5a1 1 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M6 9a6 6 0 0 0 12 0V3a1 1 0 0 0-1-1H7a1 1 0 0 0-1 1z"/><path d="M6 9H4.5a1 1 0 0 1 0-5H6"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></symbol>
+  <symbol id="i-list-checks" viewBox="0 0 24 24"><path d="M13 5h8"/><path d="M13 12h8"/><path d="M13 19h8"/><path d="m3 17 2 2 4-4"/><path d="m3 7 2 2 4-4"/></symbol>
+
+  <!-- Предметные пиктограммы станции (нет в Lucide) -->
+  <symbol id="i-fryer" viewBox="0 0 24 24"><path d="M3 6h18v11a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3z"/><path d="M3 11h18"/><path d="M12 6V3"/><path d="M8 15h8"/></symbol>
+  <symbol id="i-timer" viewBox="0 0 24 24"><path d="M10 2h4"/><path d="M12 14v-4"/><circle cx="12" cy="14" r="8"/><path d="m19 7 1.5-1.5"/></symbol>
+  <symbol id="i-allergen" viewBox="0 0 24 24"><path d="M12 22c-4 0-6-3-6-7 0-5 3-9 6-13 3 4 6 8 6 13 0 4-2 7-6 7"/><path d="M12 22V9"/><path d="m12 14 3-3"/><path d="m12 17-3-3"/></symbol>
+</defs></svg>
+
+<!-- ═══ СПРАЙТ ИЛЛЮСТРАЦИЙ ═══════════════════════════════════════════════
+  Предметная графика станции: щипцы, корзины, продукты, оборудование.
+  Всё нарисовано вектором на токенах (--fr-*), поэтому масштабируется и
+  красится темой. Промты для замены на фото — в assets/ART-PROMPTS.md.
+═══════════════════════════════════════════════════════════════════════ -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+
+  <!-- — Щипцы: цвет ручки = назначение (главное правило тренажёра) — -->
+  <symbol id="g-tongs-blue" viewBox="0 0 48 48">
+    <!-- Щипцы: цвет ручек — главный смысловой признак, поэтому красим сами
+         рычаги, а не мелкие накладки: цвет читается на любом размере. -->
+    <path d="M22 8 14 40" fill="none" stroke="var(--fr-blue)" stroke-width="5.5" stroke-linecap="round"/>
+    <path d="M26 8 34 40" fill="none" stroke="var(--fr-blue)" stroke-width="5.5" stroke-linecap="round"/>
+    <path d="M13.4 38.5c-1.6 2.6-5 2.6-6.6 0" fill="none" stroke="var(--fr-steel-3)" stroke-width="3.4" stroke-linecap="round"/>
+    <path d="M34.6 38.5c1.6 2.6 5 2.6 6.6 0" fill="none" stroke="var(--fr-steel-3)" stroke-width="3.4" stroke-linecap="round"/>
+    <path d="M22 8a4 4 0 0 1 4 0" fill="none" stroke="var(--fr-steel-3)" stroke-width="4" stroke-linecap="round"/>
+    <circle cx="24" cy="7" r="3.2" fill="var(--fr-steel-2)" stroke="var(--fr-steel-3)" stroke-width="1.6"/>
+  </symbol>
+  <symbol id="g-tongs-red" viewBox="0 0 48 48">
+    <!-- Щипцы: цвет ручек — главный смысловой признак, поэтому красим сами
+         рычаги, а не мелкие накладки: цвет читается на любом размере. -->
+    <path d="M22 8 14 40" fill="none" stroke="var(--fr-red)" stroke-width="5.5" stroke-linecap="round"/>
+    <path d="M26 8 34 40" fill="none" stroke="var(--fr-red)" stroke-width="5.5" stroke-linecap="round"/>
+    <path d="M13.4 38.5c-1.6 2.6-5 2.6-6.6 0" fill="none" stroke="var(--fr-steel-3)" stroke-width="3.4" stroke-linecap="round"/>
+    <path d="M34.6 38.5c1.6 2.6 5 2.6 6.6 0" fill="none" stroke="var(--fr-steel-3)" stroke-width="3.4" stroke-linecap="round"/>
+    <path d="M22 8a4 4 0 0 1 4 0" fill="none" stroke="var(--fr-steel-3)" stroke-width="4" stroke-linecap="round"/>
+    <circle cx="24" cy="7" r="3.2" fill="var(--fr-steel-2)" stroke="var(--fr-steel-3)" stroke-width="1.6"/>
+  </symbol>
+  <symbol id="g-tongs-allergen" viewBox="0 0 48 48">
+    <!-- Щипцы: цвет ручек — главный смысловой признак, поэтому красим сами
+         рычаги, а не мелкие накладки: цвет читается на любом размере. -->
+    <path d="M22 8 14 40" fill="none" stroke="var(--ku__green-500)" stroke-width="5.5" stroke-linecap="round"/>
+    <path d="M26 8 34 40" fill="none" stroke="var(--ku__green-500)" stroke-width="5.5" stroke-linecap="round"/>
+    <path d="M13.4 38.5c-1.6 2.6-5 2.6-6.6 0" fill="none" stroke="var(--fr-steel-3)" stroke-width="3.4" stroke-linecap="round"/>
+    <path d="M34.6 38.5c1.6 2.6 5 2.6 6.6 0" fill="none" stroke="var(--fr-steel-3)" stroke-width="3.4" stroke-linecap="round"/>
+    <path d="M22 8a4 4 0 0 1 4 0" fill="none" stroke="var(--fr-steel-3)" stroke-width="4" stroke-linecap="round"/>
+    <circle cx="24" cy="7" r="3.2" fill="var(--fr-steel-2)" stroke="var(--fr-steel-3)" stroke-width="1.6"/>
+    <g style="fill:none;stroke:var(--ku__green-600);stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round">
+      <use href="#i-allergen" x="30" y="6" width="17" height="17"/>
+    </g>
+  </symbol>
+
+  <!-- — Корзины фритюрницы — -->
+  <symbol id="g-basket" viewBox="0 0 48 48">
+    <path d="M10 16h28l-2.6 18.4A3 3 0 0 1 32.4 37H15.6a3 3 0 0 1-3-2.6z" fill="var(--fr-steel)" stroke="var(--fr-steel-3)" stroke-width="1.8" stroke-linejoin="round"/>
+    <g stroke="var(--fr-steel-3)" stroke-width="1.2" opacity=".75">
+      <path d="M16 19v15M22 19v16M28 19v16M34 19v15M11 24h26M12 30h24"/>
+    </g>
+    <path d="M10 16 4 9" fill="none" stroke="var(--fr-steel-3)" stroke-width="2.6" stroke-linecap="round"/>
+    <rect x="1" y="4" width="8" height="6" rx="3" transform="rotate(-30 5 7)" fill="var(--fr-steel-2)"/>
+  </symbol>
+  <symbol id="g-basket-fries" viewBox="0 0 48 48">
+    <path d="M10 16h28l-2.6 18.4A3 3 0 0 1 32.4 37H15.6a3 3 0 0 1-3-2.6z" fill="var(--fr-steel)" stroke="var(--fr-steel-3)" stroke-width="1.8" stroke-linejoin="round"/>
+    <g stroke="var(--fr-steel-3)" stroke-width="1.2" opacity=".75">
+      <path d="M16 19v15M22 19v16M28 19v16M34 19v15M11 24h26M12 30h24"/>
+    </g>
+    <path d="M10 16 4 9" fill="none" stroke="var(--fr-steel-3)" stroke-width="2.6" stroke-linecap="round"/>
+    <rect x="1" y="4" width="8" height="6" rx="3" transform="rotate(-30 5 7)" fill="var(--ku__amber-400)"/>
+    <rect x="17" y="25" width="14" height="8" rx="2" fill="var(--ku__amber-400)"/>
+    <path d="M20.5 31.5v-4M24 31.5v-5M27.5 31.5v-4" stroke="var(--ku__ink-600)" stroke-width="1.4" stroke-linecap="round"/>
+  </symbol>
+  <symbol id="g-basket-full" viewBox="0 0 48 48">
+    <path d="M10 16h28l-2.6 18.4A3 3 0 0 1 32.4 37H15.6a3 3 0 0 1-3-2.6z" fill="var(--fr-steel)" stroke="var(--fr-steel-3)" stroke-width="1.8" stroke-linejoin="round"/>
+    <g stroke="var(--fr-steel-3)" stroke-width="1.2" opacity=".6">
+      <path d="M16 22v12M22 22v13M28 22v13M34 22v12M12 30h24"/>
+    </g>
+    <path d="M10 16 4 9" fill="none" stroke="var(--fr-steel-3)" stroke-width="2.6" stroke-linecap="round"/>
+    <g fill="var(--fr-crumb)" stroke="var(--fr-crumb-2)" stroke-width="1.1">
+      <ellipse cx="16" cy="19" rx="5" ry="3.6"/><ellipse cx="25" cy="17" rx="5.4" ry="3.8"/>
+      <ellipse cx="34" cy="19" rx="5" ry="3.6"/><ellipse cx="20" cy="13" rx="4.8" ry="3.4"/>
+      <ellipse cx="30" cy="12" rx="4.6" ry="3.4"/><ellipse cx="25" cy="8" rx="4.4" ry="3.2"/>
+    </g>
+    <path d="M40 8v6M40 17v.01" stroke="var(--ku-danger)" stroke-width="2.6" stroke-linecap="round"/>
+  </symbol>
+
+  <!-- — Продукты — -->
+  <symbol id="g-nuggets" viewBox="0 0 48 48">
+    <g fill="var(--fr-crumb)" stroke="var(--fr-crumb-2)" stroke-width="1.4">
+      <path d="M9 27c-1-5 3-9 8-8s7 5 5 9-11 4-13-1"/>
+      <path d="M26 32c-1-5 3-9 8-8s7 5 5 9-11 4-13-1"/>
+      <path d="M20 15c-1-5 3-9 8-8s7 5 5 9-11 4-13-1"/>
+    </g>
+    <g stroke="var(--ku__ink-500)" stroke-width="1.8" stroke-linecap="round" opacity=".55">
+      <path d="M13 24h.01M17 27h.01M31 30h.01M34 33h.01M25 12h.01M29 14h.01"/>
+    </g>
+  </symbol>
+  <symbol id="g-onion" viewBox="0 0 48 48">
+    <g fill="var(--fr-crumb)" stroke="var(--fr-crumb-2)" stroke-width="1.4">
+      <path d="M24 10a11 9 0 1 1-.1 0zm0 5.5a5.5 3.8 0 1 0 .1 0z"/>
+      <path d="M18 26a11 9 0 1 1-.1 0zm0 5.5a5.5 3.8 0 1 0 .1 0z"/>
+      <path d="M32 30a9 7.5 0 1 1-.1 0zm0 4.6a4.5 3.2 0 1 0 .1 0z"/>
+    </g>
+  </symbol>
+  <symbol id="g-burnt" viewBox="0 0 48 48">
+    <g fill="var(--ku__ink-500)" stroke="var(--ku__ink-700)" stroke-width="1.4">
+      <path d="M11 28c-1-5 3-9 8-8s7 5 5 9-11 4-13-1"/>
+      <path d="M26 31c-1-5 3-9 8-8s7 5 5 9-11 4-13-1"/>
+      <path d="M20 16c-1-5 3-9 8-8s7 5 5 9-11 4-13-1"/>
+    </g>
+    <g style="fill:none;stroke:var(--ku-danger);stroke-width:2;stroke-linecap:round;stroke-linejoin:round">
+      <use href="#i-alert" x="30" y="4" width="16" height="16"/>
+    </g>
+  </symbol>
+
+  <!-- — Оборудование станции — -->
+  <symbol id="g-pan" viewBox="0 0 48 48">
+    <path d="M6 16h36l-2.4 20.4A3 3 0 0 1 36.6 39H11.4a3 3 0 0 1-3-2.6z" fill="var(--fr-steel)" stroke="var(--fr-steel-3)" stroke-width="1.8" stroke-linejoin="round"/>
+    <path d="M6 16l3-4h30l3 4" fill="var(--fr-steel-2)" stroke="var(--fr-steel-3)" stroke-width="1.8" stroke-linejoin="round"/>
+    <path d="M10 23h28" stroke="var(--fr-steel-3)" stroke-width="1.2" opacity=".6"/>
+  </symbol>
+  <symbol id="g-pan-transport" viewBox="0 0 48 48">
+    <path d="M12 12h24l-1.6 13.4A3 3 0 0 1 31.4 28H16.6a3 3 0 0 1-3-2.6z" fill="var(--fr-steel)" stroke="var(--fr-steel-3)" stroke-width="1.8" stroke-linejoin="round"/>
+    <path d="M4 32h40l-1.6 8.4A3 3 0 0 1 39.4 43H8.6a3 3 0 0 1-3-2.6z" fill="var(--ku__flame-200)" stroke="var(--fr-line)" stroke-width="1.8" stroke-linejoin="round"/>
+    <path d="M4 32l2-3h36l2 3" fill="var(--ku__flame-300)" stroke="var(--fr-line)" stroke-width="1.6" stroke-linejoin="round"/>
+    <g stroke="var(--fr-oil-2)" stroke-width="1.8" stroke-linecap="round"><path d="M20 28v3M28 28v3"/></g>
+  </symbol>
+  <symbol id="g-phu" viewBox="0 0 48 48">
+    <rect x="4" y="10" width="40" height="28" rx="3" fill="var(--fr-steel)" stroke="var(--fr-steel-3)" stroke-width="1.8"/>
+    <rect x="4" y="10" width="40" height="7" rx="3" fill="var(--fr-steel-2)"/>
+    <rect x="8" y="21" width="14" height="13" rx="2" fill="var(--ku__flame-100)" stroke="var(--fr-line)" stroke-width="1.4"/>
+    <rect x="26" y="21" width="14" height="13" rx="2" fill="var(--ku__flame-100)" stroke="var(--fr-line)" stroke-width="1.4"/>
+    <rect x="30" y="11.5" width="10" height="4" rx="2" fill="var(--ku__green-500)"/>
+    <circle cx="12" cy="13.5" r="2" fill="var(--ku__amber-400)"/>
+  </symbol>
+  <symbol id="g-phu-off" viewBox="0 0 48 48">
+    <rect x="4" y="10" width="40" height="28" rx="3" fill="var(--fr-steel)" stroke="var(--fr-steel-3)" stroke-width="1.8"/>
+    <rect x="4" y="10" width="40" height="7" rx="3" fill="var(--fr-steel-2)"/>
+    <rect x="8" y="21" width="14" height="13" rx="2" fill="var(--ku__flame-100)" stroke="var(--fr-line)" stroke-width="1.4"/>
+    <rect x="26" y="21" width="14" height="13" rx="2" fill="var(--ku__flame-100)" stroke="var(--fr-line)" stroke-width="1.4"/>
+    <rect x="30" y="11.5" width="10" height="4" rx="2" fill="var(--fr-steel-3)" opacity=".5"/>
+    <g style="fill:none;stroke:var(--ku-danger);stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round">
+      <use href="#i-circle-x" x="32" y="26" width="14" height="14"/>
+    </g>
+  </symbol>
+  <symbol id="g-dispenser" viewBox="0 0 48 48">
+    <path d="M12 4h24l-3 18H15z" fill="var(--fr-steel)" stroke="var(--fr-steel-3)" stroke-width="1.8" stroke-linejoin="round"/>
+    <path d="M15 22h18l-1.5 6h-15z" fill="var(--fr-steel-2)" stroke="var(--fr-steel-3)" stroke-width="1.6" stroke-linejoin="round"/>
+    <path d="M18 28h12v4H18z" fill="var(--fr-steel-3)"/>
+    <g fill="var(--ku__amber-400)"><rect x="20" y="33" width="2.4" height="7" rx="1"/><rect x="24" y="33" width="2.4" height="9" rx="1"/><rect x="28" y="33" width="2.4" height="6" rx="1"/></g>
+    <path d="M14 10h20" stroke="var(--fr-steel-3)" stroke-width="1.2" opacity=".6"/>
+  </symbol>
+  <symbol id="g-bin" viewBox="0 0 48 48">
+    <path d="M6 20h36v3l-2 14a3 3 0 0 1-3 2.6H11A3 3 0 0 1 8 37z" fill="var(--fr-steel)" stroke="var(--fr-steel-3)" stroke-width="1.8" stroke-linejoin="round"/>
+    <g fill="var(--ku__amber-400)" stroke="var(--fr-crumb-2)" stroke-width="1"><rect x="12" y="14" width="2.6" height="8" rx="1.2"/><rect x="17" y="11" width="2.6" height="11" rx="1.2"/><rect x="22" y="13" width="2.6" height="9" rx="1.2"/><rect x="27" y="10" width="2.6" height="12" rx="1.2"/><rect x="32" y="14" width="2.6" height="8" rx="1.2"/></g>
+    <rect x="8" y="4" width="32" height="4" rx="2" fill="var(--ku__flame-400)"/>
+    <path d="M14 8v3M24 8v3M34 8v3" stroke="var(--ku__flame-300)" stroke-width="1.6" stroke-linecap="round" opacity=".8"/>
+  </symbol>
+  <!-- — Действия у фритюрницы — -->
+  <symbol id="g-shake" viewBox="0 0 48 48">
+    <path d="M14 14h20l-1.8 13.4A3 3 0 0 1 29.2 30H18.8a3 3 0 0 1-3-2.6z" fill="var(--fr-steel)" stroke="var(--fr-steel-3)" stroke-width="1.8" stroke-linejoin="round"/>
+    <g stroke="var(--fr-steel-3)" stroke-width="1.1" opacity=".7"><path d="M20 17v12M28 17v12M15 22h18"/></g>
+    <path d="M14 14 9 8M34 14l5-6" fill="none" stroke="var(--fr-steel-3)" stroke-width="2.4" stroke-linecap="round"/>
+    <g fill="none" stroke="var(--ku-brand)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M7 20c-2 2-2 5 0 7"/><path d="m7 20-.5 3.5M7 20l3 1"/>
+      <path d="M41 20c2 2 2 5 0 7"/><path d="m41 20 .5 3.5M41 20l-3 1"/>
+    </g>
+    <path d="M18 34l-3 8M30 34l3 8" fill="none" stroke="var(--fr-steel-3)" stroke-width="2.6" stroke-linecap="round"/>
+  </symbol>
+  <symbol id="g-shake-in" viewBox="0 0 48 48">
+    <path d="M4 22h40v14a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4z" fill="var(--fr-steel-2)" stroke="var(--fr-steel-3)" stroke-width="1.8" stroke-linejoin="round"/>
+    <path d="M6 26h36v9a3 3 0 0 1-3 3H9a3 3 0 0 1-3-3z" fill="var(--fr-oil)"/>
+    <path d="M14 18h20l-1.6 15.4A3 3 0 0 1 29.4 36H18.6a3 3 0 0 1-3-2.6z" fill="var(--fr-steel)" stroke="var(--fr-steel-3)" stroke-width="1.8" stroke-linejoin="round" opacity=".95"/>
+    <path d="M14 18 9 12M34 18l5-6" fill="none" stroke="var(--fr-steel-3)" stroke-width="2.4" stroke-linecap="round"/>
+    <g fill="none" stroke="var(--ku-danger)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M8 8c-2 2-2 5 0 7"/><path d="M40 8c2 2 2 5 0 7"/>
+    </g>
+  </symbol>
+  <symbol id="g-drain" viewBox="0 0 48 48">
+    <path d="M6 30h36v6a4 4 0 0 1-4 4H10a4 4 0 0 1-4-4z" fill="var(--fr-steel-2)" stroke="var(--fr-steel-3)" stroke-width="1.8" stroke-linejoin="round"/>
+    <path d="M8 33h32v3a2 2 0 0 1-2 2H10a2 2 0 0 1-2-2z" fill="var(--fr-oil)"/>
+    <path d="M14 8h20l-1.8 13.4A3 3 0 0 1 29.2 24H18.8a3 3 0 0 1-3-2.6z" fill="var(--fr-steel)" stroke="var(--fr-steel-3)" stroke-width="1.8" stroke-linejoin="round"/>
+    <g stroke="var(--fr-steel-3)" stroke-width="1.1" opacity=".7"><path d="M20 11v12M28 11v12M15 16h18"/></g>
+    <g fill="var(--fr-oil-2)"><circle cx="20" cy="27" r="1.7"/><circle cx="24" cy="30" r="1.4"/><circle cx="28" cy="27.5" r="1.6"/></g>
+  </symbol>
+  <symbol id="g-vat-snack" viewBox="0 0 48 48">
+    <path d="M4 16h40v20a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4z" fill="var(--fr-steel-2)" stroke="var(--fr-steel-3)" stroke-width="1.8" stroke-linejoin="round"/>
+    <path d="M7 20h34v14a3 3 0 0 1-3 3H10a3 3 0 0 1-3-3z" fill="var(--fr-oil)"/>
+    <g fill="var(--fr-crumb)" stroke="var(--fr-crumb-2)" stroke-width="1.1" opacity=".9">
+      <ellipse cx="16" cy="27" rx="5" ry="3.4"/><ellipse cx="26" cy="30" rx="5.2" ry="3.4"/><ellipse cx="34" cy="26" rx="4.6" ry="3.2"/>
+    </g>
+    <path d="M12 12c1-2 0-4-1-5M24 12c1-2 0-4-1-5M36 12c1-2 0-4-1-5" fill="none" stroke="var(--fr-steel-3)" stroke-width="1.6" stroke-linecap="round" opacity=".55"/>
+  </symbol>
+  <symbol id="g-frozen-pack" viewBox="0 0 48 48">
+    <path d="M8 14h32a2 2 0 0 1 2 2v20a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V16a2 2 0 0 1 2-2z" fill="var(--fr-blue-soft)" stroke="var(--fr-line)" stroke-width="1.8"/>
+    <path d="M6 22h36" stroke="var(--fr-line)" stroke-width="1.2" opacity=".55"/>
+    <g fill="none" stroke="var(--fr-blue)" stroke-width="1.7" stroke-linecap="round">
+      <path d="M14 27v8M11 29l6 4M17 29l-6 4"/>
+      <path d="M30 27v8M27 29l6 4M33 29l-6 4"/>
+    </g>
+    <path d="M10 8c2-2 5-2 7 0s5 2 7 0 5-2 7 0 5 2 7 0" fill="none" stroke="var(--fr-blue)" stroke-width="1.8" stroke-linecap="round" opacity=".8"/>
+  </symbol>
+  <symbol id="g-allergen-pack" viewBox="0 0 48 48">
+    <path d="M8 12h32a2 2 0 0 1 2 2v22a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V14a2 2 0 0 1 2-2z" fill="var(--ku__green-100)" stroke="var(--fr-line)" stroke-width="1.8"/>
+    <path d="M6 20h36" stroke="var(--fr-line)" stroke-width="1.2" opacity=".55"/>
+    <g style="fill:none;stroke:var(--ku__green-600);stroke-width:2;stroke-linecap:round;stroke-linejoin:round">
+      <use href="#i-allergen" x="16" y="21" width="16" height="16"/>
+    </g>
+  </symbol>
+  <symbol id="g-waste-pan" viewBox="0 0 48 48">
+    <path d="M6 18h36l-2.4 18.4A3 3 0 0 1 36.6 39H11.4a3 3 0 0 1-3-2.6z" fill="var(--ku__ember-100)" stroke="var(--fr-line)" stroke-width="1.8" stroke-linejoin="round"/>
+    <path d="M6 18l3-4h30l3 4" fill="var(--ku__ember-300)" stroke="var(--fr-line)" stroke-width="1.8" stroke-linejoin="round"/>
+    <g fill="var(--ku__ink-500)" stroke="var(--ku__ink-700)" stroke-width="1.1">
+      <ellipse cx="18" cy="27" rx="5" ry="3.4"/><ellipse cx="28" cy="30" rx="5" ry="3.4"/><ellipse cx="25" cy="24" rx="4.4" ry="3"/>
+    </g>
+    <rect x="14" y="4" width="20" height="8" rx="2" fill="var(--ku__ember-500)"/>
+    <path d="M18 8h12" stroke="var(--ku__white)" stroke-width="2" stroke-linecap="round"/>
+  </symbol>
+  <symbol id="g-panel" viewBox="0 0 48 48">
+    <rect x="4" y="10" width="40" height="28" rx="4" fill="var(--fr-steel-2)" stroke="var(--fr-steel-3)" stroke-width="1.8"/>
+    <rect x="9" y="15" width="30" height="9" rx="2" fill="var(--ku__ink-700)"/>
+    <path d="M13 20h5M21 20h6M30 20h4" stroke="var(--ku__amber-400)" stroke-width="2" stroke-linecap="round"/>
+    <circle cx="14" cy="31" r="3.2" fill="var(--ku__green-500)"/>
+    <circle cx="24" cy="31" r="3.2" fill="var(--fr-steel)" stroke="var(--fr-steel-3)" stroke-width="1.2"/>
+    <circle cx="34" cy="31" r="3.2" fill="var(--fr-steel)" stroke="var(--fr-steel-3)" stroke-width="1.2"/>
+  </symbol>
+</defs></svg>
+
+<!-- ═══ ШАПКА: ЭТАП ПРАКТИКИ ═══ -->
+<header class="ku-topbar">
+  <div class="ku-topbar__inner">
+    <span class="ku-topbar__brand"><svg class="ku-ico"><use href="#i-flame"/></svg> Станция Фритюр</span>
+    <div class="ku-topbar__spacer"></div>
+    <span class="ku-progress__count" id="fr-step"></span>
+  </div>
+  <div class="ku-progress"><div class="ku-progress__bar" id="fr-bar"></div></div>
+</header>
+
+<main data-ku-course-nav>
+
+  <!-- ═══════════════ ЭКРАН 1 · НАЧАЛО ПРАКТИКИ ═══════════════ -->
+  <div class="ku-page active" id="ku-page-start">
+    <section class="ku-section" style="background:var(--ku-grad-brand-soft);position:relative;overflow:hidden">
+      <span class="ku-bk-logo" role="img" aria-label="Burger King"></span>
+      <div class="ku-wrap">
+        <div class="ku-hero-row">
+          <div>
+            <span class="ku-eyebrow"><svg class="ku-ico s"><use href="#i-fryer"/></svg> Тренажёр · 5–6 минут</span>
+            <div class="ku-space s"></div>
+            <h1 class="ku-display">Готов к работе на станции Фритюр?</h1>
+            <div class="ku-space s"></div>
+            <p class="ku-lead">Выполни два заказа и исправь ошибки сотрудников. Помни о безопасности, правильном оборудовании и сроках хранения продуктов.</p>
+          </div>
+          <!-- AI-ART: слот обложки. Положи файл assets/hero.webp|png|jpg —
+               он появится сам (ДС пробует расширения по очереди) и перекроет
+               assets/hero.svg. Промт — assets/ART-PROMPTS.md → «hero» -->
+          <img class="ku-hero-img" data-ku-hero alt="" hidden>
+        </div>
+      </div>
+    </section>
+
+    <section class="ku-section tight">
+      <div class="ku-wrap narrow">
+
+        <!-- ═══════════════════════════════════════════════════════════════
+          AI-ART · ИЛЛЮСТРАЦИЯ «СТАНЦИЯ ФРИТЮР»
+          ───────────────────────────────────────────────────────────────
+          Файл: assets/station.webp. Резервная заглушка спрячется сама — правило ДС
+          `.ku-img img[src]:not([src=""]) ~ .ku-img__ph { display: none }`,
+          править CSS или JS не нужно.
+
+          ────────────── ПРОМТ ДЛЯ ГЕНЕРАЦИИ (копировать целиком) ──────────
+          Промт на английском: так модели точнее держат стиль и предметку.
+
+          Wide interior photograph of a fast-food restaurant fry station,
+          shot straight on from the customer side of the counter, eye level,
+          35mm lens, everything in focus. Center of frame: a stainless steel
+          double deep fryer with two separate open oil vats side by side —
+          the left vat holds a wire basket with golden breaded nuggets, the
+          right vat holds a wire basket with french fries. Light steam rises
+          from both vats. Above the vats, a control panel with a small
+          digital display and round cooking-mode buttons, one of them lit
+          green. On a rail above the fryer hang two pairs of kitchen tongs:
+          one with bright blue handles, one with bright red handles, clearly
+          separated and clearly different in colour. To the right of the
+          fryer, a stainless steel holding cabinet (PHU) with two shelves,
+          a pan of cooked product on the upper shelf and a small green timer
+          display showing time remaining. On the counter in front of the PHU
+          stands a shallow transport pan. Clean, well-lit professional
+          kitchen, warm neutral daylight mixed with the warm glow of the
+          holding cabinet, cream-white walls, spotless stainless steel.
+          Photorealistic, sharp, commercial food-service photography.
+
+          ────────────── ЧТО ОБЯЗАТЕЛЬНО В КАДРЕ ──────────────────────────
+          Кадр — визуальный словарь тренажёра: ученик по нему узнаёт
+          оборудование, о котором дальше идут задания. Без этих объектов
+          экран теряет смысл:
+            1. ДВЕ раздельные жарочные ванны (закуски и картофель — их
+               нельзя путать, это ошибка из задания 2);
+            2. щипцы ДВУХ цветов, синие и красные, различимые с первого
+               взгляда (главное правило всего тренажёра);
+            3. корзины фритюрницы;
+            4. панель выбора режима;
+            5. шкаф PHU с видимым таймером (о нём ситуация 4);
+            6. транспортировочный пэн на столе.
+
+          ────────────── ЧЕГО В КАДРЕ БЫТЬ НЕ ДОЛЖНО ──────────────────────
+          Людей и лиц, читаемых логотипов и вывесок, любого текста и
+          надписей, грязи и подгоревшего масла, тёмной «атмосферной»
+          засветки, эффекта «рыбий глаз», размытого фона (боке).
+
+          ────────────── ФОРМАТ ───────────────────────────────────────────
+          Соотношение 16:10 (слот уже задан таким), горизонтально,
+          от 1600 px по ширине, .webp или .png. Файл — assets/station.webp.
+          Тот же промт продублирован в assets/ART-PROMPTS.md → «station».
+        ═══════════════════════════════════════════════════════════════ -->
+        <div class="ku-img ku-reveal">
+          <img src="assets/station.webp" alt="Станция фритюр: слева жарочная ванна с корзиной наггетсов, справа — с картофелем фри, над ними панель режимов, на держателе синие и красные щипцы, рядом шкаф PHU с таймером и транспортировочный пэн">
+          <!-- Ниже — резервная заглушка ДС: покажется сама, если файл удалить
+               или переименовать (правило `.ku-img img[src] ~ .ku-img__ph`). -->
+          <div class="ku-img__ph">
+            <svg class="ku-ico xl"><use href="#i-fryer"/></svg>
+            <b>Станция фритюр — твоё рабочее место на смене</b>
+            <span>Файл <code>assets/station.webp</code> не найден. Промт для перегенерации — в комментарии выше и в <code>assets/ART-PROMPTS.md</code> → «station».</span>
+          </div>
+        </div>
+        <div class="ku-space m"></div>
+
+        <div class="ku-grid cols-2">
+          <div class="ku-card pad-l ku-reveal">
+            <div class="ku-icon-badge"><svg class="ku-ico"><use href="#i-list-checks"/></svg></div>
+            <div class="ku-space s"></div>
+            <h3 class="ku-h4">Три ситуации подряд</h3>
+            <p class="ku-small ku-soft">Ты готовишь наггетсы, готовишь картофель фри и проверяешь работу коллег на станции.</p>
+          </div>
+          <div class="ku-card pad-l ku-reveal" style="--d:1">
+            <div class="ku-icon-badge"><svg class="ku-ico"><use href="#i-hand"/></svg></div>
+            <div class="ku-space s"></div>
+            <h3 class="ku-h4">Ошибка не заканчивает практику</h3>
+            <p class="ku-small ku-soft">В заданиях на последовательность выбирай действия по очереди. Ошибся — появится короткое объяснение, после чего можно продолжить.</p>
+          </div>
+        </div>
+        <div class="ku-space m"></div>
+
+        <div class="ku-callout">
+          <span class="ku-callout__icon"><svg class="ku-ico l"><use href="#i-bulb"/></svg></span>
+          <div>
+            <div class="ku-callout__title">Что проверяем</div>
+            <p>Выбор щипцов и корзин, загрузку и режимы фритюрницы, безопасную работу с горячим маслом, перенос продукта и сроки хранения в PHU.</p>
+          </div>
+        </div>
+        <div class="ku-space l"></div>
+
+        <div class="ku-row center">
+          <button class="ku-btn primary l" onclick="frStart()">Начать <svg class="ku-ico arrow"><use href="#i-right"/></svg></button>
+          <button class="ku-btn soft" id="fr-resume" hidden onclick="frResume()"><svg class="ku-ico"><use href="#i-refresh"/></svg> <span id="fr-resume-text">Продолжить</span></button>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <!-- ═══════════════ ЗАДАНИЕ 1 · НАГГЕТСЫ ═══════════════
+    Карточки лежат вперемешку: шесть верных действий и пять ловушек.
+    data-seq="N"  — верное действие и его место в цепочке.
+    data-trap     — неверное действие: гаснет и показывает разбор.
+    data-fb-*     — тексты разборов из сценария, правятся без участия в логике.
+    data-hint на слоте — подсказка, если верное действие выбрано не в свой черёд.
+  ═══════════════════════════════════════════════════════════════════ -->
+  <div class="ku-page" id="ku-page-t1">
+    <section class="ku-section tight">
+      <div class="ku-wrap narrow">
+        <span class="ku-eyebrow">Задание 1 из 3</span>
+        <div class="ku-space s"></div>
+        <h2 class="ku-h1">Приготовь наггетсы</h2>
+        <div class="ku-space m"></div>
+
+        <div class="ku-speech">
+          <div class="ku-speech__avatar">К</div>
+          <div class="ku-speech__bubble">Поступил заказ на наггетсы.</div>
+        </div>
+        <div class="ku-space m"></div>
+
+        <p class="ku-prose">На станции есть всё необходимое:</p>
+        <div class="ku-space s"></div>
+        <div class="fr-tools">
+          <span class="fr-tool"><svg viewBox="0 0 48 48"><use href="#g-tongs-blue"/></svg> Синие щипцы</span>
+          <span class="fr-tool"><svg viewBox="0 0 48 48"><use href="#g-tongs-red"/></svg> Красные щипцы</span>
+          <span class="fr-tool"><svg viewBox="0 0 48 48"><use href="#g-basket"/></svg> Корзины</span>
+          <span class="fr-tool"><svg viewBox="0 0 48 48"><use href="#g-pan-transport"/></svg> Транспортировочный пэн</span>
+          <span class="fr-tool"><svg viewBox="0 0 48 48"><use href="#g-phu"/></svg> PHU с таймером</span>
+        </div>
+        <div class="ku-space m"></div>
+
+        <div class="ku-exercise" data-ku-id="t1" data-fr-seq="t1"
+          data-ok-title="Наггетсы готовы!"
+          data-ok-text="Ты правильно выбрал щипцы, соблюдал порядок приготовления и включил таймер PHU.">
+          <div class="ku-exercise__label"><svg class="ku-ico s"><use href="#i-list-checks"/></svg> Выбери действия в правильном порядке</div>
+          <p class="ku-small ku-soft">Нажимай на карточки по одной. Верное действие встанет в цепочку приготовления.</p>
+          <div class="ku-space s"></div>
+
+          <div class="fr-seq">
+            <!-- Цепочка приготовления -->
+            <div>
+              <div class="fr-col__head">
+                <span class="fr-col__title">Порядок приготовления</span>
+                <span class="fr-col__count" data-fr-count>0 / 6</span>
+              </div>
+              <div class="fr-chain" data-fr-chain>
+                <div class="fr-slot" data-hint="Начни с продукта: его нужно набрать в корзину."><span class="fr-slot__num">1</span><svg class="fr-slot__ico" viewBox="0 0 48 48"></svg><span class="fr-slot__text">Шаг 1</span></div>
+                <div class="fr-slot" data-hint="Продукт уже в корзине — теперь его нужно начать готовить."><span class="fr-slot__num">2</span><svg class="fr-slot__ico" viewBox="0 0 48 48"></svg><span class="fr-slot__text">Шаг 2</span></div>
+                <div class="fr-slot" data-hint="Фритюрница подала первый сигнал. Что делают с корзиной в этот момент?"><span class="fr-slot__num">3</span><svg class="fr-slot__ico" viewBox="0 0 48 48"></svg><span class="fr-slot__text">Шаг 3</span></div>
+                <div class="fr-slot" data-hint="Прозвучал второй сигнал: продукт готов, но с него ещё капает масло."><span class="fr-slot__num">4</span><svg class="fr-slot__ico" viewBox="0 0 48 48"></svg><span class="fr-slot__text">Шаг 4</span></div>
+                <div class="fr-slot" data-hint="Продукт готов и его пора нести к столу. Подумай, что должно быть под ним."><span class="fr-slot__num">5</span><svg class="fr-slot__ico" viewBox="0 0 48 48"></svg><span class="fr-slot__text">Шаг 5</span></div>
+                <div class="fr-slot" data-hint="Остался последний шаг: продукт нужно переложить и поставить на хранение."><span class="fr-slot__num">6</span><svg class="fr-slot__ico" viewBox="0 0 48 48"></svg><span class="fr-slot__text">Шаг 6</span></div>
+              </div>
+            </div>
+
+            <!-- Карточки действий (перемешиваются при загрузке) -->
+            <div>
+              <div class="fr-col__head">
+                <span class="fr-col__title">Действия</span>
+              </div>
+              <div class="fr-pool" data-fr-pool>
+                <button class="fr-card" data-seq="1" data-ico="g-tongs-blue">
+                  <svg class="fr-card__ico" viewBox="0 0 48 48"><use href="#g-tongs-blue"/></svg>
+                  <span class="fr-card__text">Положить не более 25 замороженных наггетсов в корзину синими щипцами</span>
+                </button>
+                <button class="fr-card" data-seq="2" data-ico="g-panel">
+                  <svg class="fr-card__ico" viewBox="0 0 48 48"><use href="#g-panel"/></svg>
+                  <span class="fr-card__text">Выбрать режим приготовления и опустить корзину во фритюр</span>
+                </button>
+                <button class="fr-card" data-seq="3" data-ico="g-shake">
+                  <svg class="fr-card__ico" viewBox="0 0 48 48"><use href="#g-shake"/></svg>
+                  <span class="fr-card__text">После первого сигнала полностью вынуть корзину и встряхнуть её двумя руками</span>
+                </button>
+                <button class="fr-card" data-seq="4" data-ico="g-drain">
+                  <svg class="fr-card__ico" viewBox="0 0 48 48"><use href="#g-drain"/></svg>
+                  <span class="fr-card__text">После второго сигнала выключить режим и дать маслу стечь 5 секунд</span>
+                </button>
+                <button class="fr-card" data-seq="5" data-ico="g-pan-transport">
+                  <svg class="fr-card__ico" viewBox="0 0 48 48"><use href="#g-pan-transport"/></svg>
+                  <span class="fr-card__text">Перенести продукт с помощью транспортировочного пэна</span>
+                </button>
+                <button class="fr-card" data-seq="6" data-ico="g-tongs-red">
+                  <svg class="fr-card__ico" viewBox="0 0 48 48"><use href="#g-tongs-red"/></svg>
+                  <span class="fr-card__text">Переложить наггетсы красными щипцами в пэн и включить таймер PHU</span>
+                </button>
+
+                <button class="fr-card" data-trap
+                  data-fb-title="Красные щипцы используются для готовых продуктов."
+                  data-fb-text="Замороженные наггетсы нужно брать синими щипцами.">
+                  <svg class="fr-card__ico" viewBox="0 0 48 48"><use href="#g-tongs-red"/></svg>
+                  <span class="fr-card__text">Взять замороженные наггетсы красными щипцами</span>
+                </button>
+                <button class="fr-card" data-trap
+                  data-fb-title="Корзина перегружена."
+                  data-fb-text="В одной корзине можно готовить не более 25 наггетсов.">
+                  <svg class="fr-card__ico" viewBox="0 0 48 48"><use href="#g-basket-full"/></svg>
+                  <span class="fr-card__text">Насыпать полную корзину наггетсов — примерно 40 штук</span>
+                </button>
+                <button class="fr-card" data-trap
+                  data-fb-title="Полностью вынь корзину из жарочной ванны."
+                  data-fb-text="Встряхивай её двумя руками.">
+                  <svg class="fr-card__ico" viewBox="0 0 48 48"><use href="#g-shake-in"/></svg>
+                  <span class="fr-card__text">Встряхнуть корзину, не вынимая её из жарочной ванны</span>
+                </button>
+                <button class="fr-card" data-trap
+                  data-fb-title="Используй транспортировочный пэн."
+                  data-fb-text="Так масло не будет капать на пол.">
+                  <svg class="fr-card__ico" viewBox="0 0 48 48"><use href="#g-pan"/></svg>
+                  <span class="fr-card__text">Донести наггетсы до стола в корзине, ничего не подставляя снизу</span>
+                </button>
+                <button class="fr-card" data-trap
+                  data-fb-title="Не включён таймер."
+                  data-fb-text="Включи таймер PHU, чтобы контролировать срок хранения продукта.">
+                  <svg class="fr-card__ico" viewBox="0 0 48 48"><use href="#g-phu-off"/></svg>
+                  <span class="fr-card__text">Поставить пэн с наггетсами в PHU и вернуться к заказам</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div class="ku-feedback" id="fb-t1"></div>
+        </div>
+
+        <div class="ku-row center" style="margin-top:var(--ku-space-l)" id="next-t1" hidden>
+          <button class="ku-btn primary l" onclick="frNext()">Следующее задание <svg class="ku-ico arrow"><use href="#i-right"/></svg></button>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <!-- ═══════════════ ЗАДАНИЕ 2 · КАРТОФЕЛЬ ФРИ ═══════════════ -->
+  <div class="ku-page" id="ku-page-t2">
+    <section class="ku-section tight">
+      <div class="ku-wrap narrow">
+        <span class="ku-eyebrow">Задание 2 из 3</span>
+        <div class="ku-space s"></div>
+        <h2 class="ku-h1">Приготовь картофель фри</h2>
+        <div class="ku-space m"></div>
+
+        <div class="ku-speech">
+          <div class="ku-speech__avatar">К</div>
+          <div class="ku-speech__bubble">Теперь приготовь картофель фри.</div>
+        </div>
+        <div class="ku-space m"></div>
+
+        <p class="ku-prose">У картофеля на станции своё оборудование:</p>
+        <div class="ku-space s"></div>
+        <div class="fr-tools">
+          <span class="fr-tool"><svg viewBox="0 0 48 48"><use href="#g-basket-fries"/></svg> Корзина только для картофеля</span>
+          <span class="fr-tool"><svg viewBox="0 0 48 48"><use href="#g-dispenser"/></svg> Дозатор</span>
+          <span class="fr-tool"><svg viewBox="0 0 48 48"><use href="#g-vat-snack"/></svg> Ванна для закусок</span>
+          <span class="fr-tool"><svg viewBox="0 0 48 48"><use href="#g-bin"/></svg> Картофельный бин</span>
+        </div>
+        <div class="ku-space m"></div>
+
+        <div class="ku-exercise" data-ku-id="t2" data-fr-seq="t2"
+          data-ok-title="Картофель фри готов!"
+          data-ok-text="Ты взял отдельную корзину, соблюдал объём загрузки, приготовил картофель в его ванне и переместил на бин.">
+          <div class="ku-exercise__label"><svg class="ku-ico s"><use href="#i-list-checks"/></svg> Выбери действия в правильном порядке</div>
+          <p class="ku-small ku-soft">Нажимай на карточки по одной. Верное действие встанет в цепочку приготовления.</p>
+          <div class="ku-space s"></div>
+
+          <div class="fr-seq">
+            <div>
+              <div class="fr-col__head">
+                <span class="fr-col__title">Порядок приготовления</span>
+                <span class="fr-col__count" data-fr-count>0 / 6</span>
+              </div>
+              <div class="fr-chain" data-fr-chain>
+                <div class="fr-slot" data-hint="Начни с оборудования: картофель нельзя готовить в чём попало."><span class="fr-slot__num">1</span><svg class="fr-slot__ico" viewBox="0 0 48 48"></svg><span class="fr-slot__text">Шаг 1</span></div>
+                <div class="fr-slot" data-hint="Корзина в руках — теперь в неё нужно набрать картофель."><span class="fr-slot__num">2</span><svg class="fr-slot__ico" viewBox="0 0 48 48"></svg><span class="fr-slot__text">Шаг 2</span></div>
+                <div class="fr-slot" data-hint="Картофель набран. Осталось выбрать режим и правильную ванну."><span class="fr-slot__num">3</span><svg class="fr-slot__ico" viewBox="0 0 48 48"></svg><span class="fr-slot__text">Шаг 3</span></div>
+                <div class="fr-slot" data-hint="Прозвучал первый сигнал. Что делают с корзиной в этот момент?"><span class="fr-slot__num">4</span><svg class="fr-slot__ico" viewBox="0 0 48 48"></svg><span class="fr-slot__text">Шаг 4</span></div>
+                <div class="fr-slot" data-hint="Второй сигнал: картофель готов, но с него ещё капает масло."><span class="fr-slot__num">5</span><svg class="fr-slot__ico" viewBox="0 0 48 48"></svg><span class="fr-slot__text">Шаг 5</span></div>
+                <div class="fr-slot" data-hint="Остался последний шаг: готовый картофель нужно куда-то переместить."><span class="fr-slot__num">6</span><svg class="fr-slot__ico" viewBox="0 0 48 48"></svg><span class="fr-slot__text">Шаг 6</span></div>
+              </div>
+            </div>
+
+            <div>
+              <div class="fr-col__head">
+                <span class="fr-col__title">Действия</span>
+              </div>
+              <div class="fr-pool" data-fr-pool>
+                <button class="fr-card" data-seq="1" data-ico="g-basket-fries">
+                  <svg class="fr-card__ico" viewBox="0 0 48 48"><use href="#g-basket-fries"/></svg>
+                  <span class="fr-card__text">Взять корзину, предназначенную только для картофеля</span>
+                </button>
+                <button class="fr-card" data-seq="2" data-ico="g-dispenser">
+                  <svg class="fr-card__ico" viewBox="0 0 48 48"><use href="#g-dispenser"/></svg>
+                  <span class="fr-card__text">Наполнить её в дозаторе не более чем на две трети — максимум 625 граммов</span>
+                </button>
+                <button class="fr-card" data-seq="3" data-ico="g-panel">
+                  <svg class="fr-card__ico" viewBox="0 0 48 48"><use href="#g-panel"/></svg>
+                  <span class="fr-card__text">Выбрать режим и опустить корзину в ванну для картофеля</span>
+                </button>
+                <button class="fr-card" data-seq="4" data-ico="g-shake">
+                  <svg class="fr-card__ico" viewBox="0 0 48 48"><use href="#g-shake"/></svg>
+                  <span class="fr-card__text">После первого сигнала полностью вынуть и встряхнуть корзину двумя руками</span>
+                </button>
+                <button class="fr-card" data-seq="5" data-ico="g-drain">
+                  <svg class="fr-card__ico" viewBox="0 0 48 48"><use href="#g-drain"/></svg>
+                  <span class="fr-card__text">После второго сигнала выключить режим и дать маслу стечь 5 секунд</span>
+                </button>
+                <button class="fr-card" data-seq="6" data-ico="g-bin">
+                  <svg class="fr-card__ico" viewBox="0 0 48 48"><use href="#g-bin"/></svg>
+                  <span class="fr-card__text">Пересыпать картофель на бин и при необходимости отметить срок хранения</span>
+                </button>
+
+                <button class="fr-card" data-trap
+                  data-fb-title="Для картофеля используются отдельные корзины."
+                  data-fb-text="Их нельзя применять для приготовления наггетсов, стрипсов и других продуктов.">
+                  <svg class="fr-card__ico" viewBox="0 0 48 48"><use href="#g-basket"/></svg>
+                  <span class="fr-card__text">Взять корзину, в которой только что готовили наггетсы</span>
+                </button>
+                <button class="fr-card" data-trap
+                  data-fb-title="Слишком много картофеля."
+                  data-fb-text="Допустимый объём — не более двух третей корзины, максимум 625 граммов.">
+                  <svg class="fr-card__ico" viewBox="0 0 48 48"><use href="#g-basket-full"/></svg>
+                  <span class="fr-card__text">Наполнить корзину картофелем до самого верха</span>
+                </button>
+                <button class="fr-card" data-trap
+                  data-fb-title="Картофель готовится только в предназначенной для него жарочной ванне."
+                  data-fb-text="Свободная ванна для закусок для этого не подходит.">
+                  <svg class="fr-card__ico" viewBox="0 0 48 48"><use href="#g-vat-snack"/></svg>
+                  <span class="fr-card__text">Опустить корзину в ванну для закусок — она сейчас свободна</span>
+                </button>
+                <button class="fr-card" data-trap
+                  data-fb-title="Готовый картофель нужно пересыпать на картофельный бин."
+                  data-fb-text="В PHU он не хранится.">
+                  <svg class="fr-card__ico" viewBox="0 0 48 48"><use href="#g-phu"/></svg>
+                  <span class="fr-card__text">Переложить готовый картофель в пэн и поставить в PHU</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div class="ku-feedback" id="fb-t2"></div>
+        </div>
+
+        <div class="ku-row center" style="margin-top:var(--ku-space-l)" id="next-t2" hidden>
+          <button class="ku-btn primary l" onclick="frNext()">Дальше <svg class="ku-ico arrow"><use href="#i-right"/></svg></button>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <!-- ═══════════════ ЗАДАНИЕ 2 · МИНИ-ВОПРОС ═══════════════ -->
+  <div class="ku-page" id="ku-page-t2q">
+    <section class="ku-section tight">
+      <div class="ku-wrap narrow">
+        <span class="ku-eyebrow">Задание 2 · продолжение</span>
+        <div class="ku-space s"></div>
+        <h2 class="ku-h1">Картофель без соли</h2>
+        <div class="ku-space m"></div>
+
+        <div class="ku-speech">
+          <div class="ku-speech__avatar">Г</div>
+          <div class="ku-speech__bubble">Можно картофель фри без соли?</div>
+        </div>
+        <div class="ku-space m"></div>
+
+        <div class="ku-exercise" data-ku-id="t2q" data-fr-q="t2q">
+          <div class="ku-exercise__label"><svg class="ku-ico s"><use href="#i-hand"/></svg> Что ты сделаешь?</div>
+          <p class="ku-small ku-soft">Выбери один вариант.</p>
+          <div class="ku-space s"></div>
+          <div class="ku-choices">
+            <button class="ku-choice" data-correct="0"
+              data-fb-title="Картофель на общем бине уже посолен."
+              data-fb-text="Гостю нужна порция без соли — подумай, где её взять.">
+              <span class="ku-choice__marker"><svg class="ku-ico s"><use href="#i-check"/></svg></span>
+              <span class="ku-choice__body">Возьму картофель с общего бина.</span>
+            </button>
+            <button class="ku-choice" data-correct="1"
+              data-fb-title="Верно!"
+              data-fb-text="Картофель без соли готовится отдельно. Остатки продукта нужно переместить на бин.">
+              <span class="ku-choice__marker"><svg class="ku-ico s"><use href="#i-check"/></svg></span>
+              <span class="ku-choice__body">Приготовлю небольшую порцию, выложу её в чистый пэн и отмерю нужное количество щипцами.</span>
+            </button>
+            <button class="ku-choice" data-correct="0"
+              data-fb-title="Порция без соли приготовлена отдельно — это верно."
+              data-fb-text="А вот остаток картофеля в пэне оставлять нельзя: подумай, куда его переместить.">
+              <span class="ku-choice__marker"><svg class="ku-ico s"><use href="#i-check"/></svg></span>
+              <span class="ku-choice__body">Приготовлю полную корзину и оставлю весь картофель в пэне.</span>
+            </button>
+          </div>
+          <div class="ku-feedback" id="fb-t2q"></div>
+        </div>
+
+        <div class="ku-row center" style="margin-top:var(--ku-space-l)" id="next-t2q" hidden>
+          <button class="ku-btn primary l" onclick="frNext()">Следующее задание <svg class="ku-ico arrow"><use href="#i-right"/></svg></button>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <!-- ═══════════════ ЗАДАНИЕ 3 · ИСПРАВЬ ОШИБКИ ═══════════════
+    Четыре ситуации показываются по очереди (.ku-quiz-step.active).
+    data-fr-sit="верный ответ": ok = «Всё верно», stop = «Остановить и исправить».
+    data-fb-* — разбор при верном ответе; data-hint-* — подсказка при ошибке
+    (подсказка, а не ответ: docs/MECHANICS.md §3).
+  ═══════════════════════════════════════════════════════════════════ -->
+  <div class="ku-page" id="ku-page-t3">
+    <section class="ku-section tight">
+      <div class="ku-wrap narrow">
+        <span class="ku-eyebrow">Задание 3 из 3</span>
+        <div class="ku-space s"></div>
+        <h2 class="ku-h1">Исправь ошибки</h2>
+        <div class="ku-space s"></div>
+        <p class="ku-prose">Ты работаешь на станции вместе с коллегами. Посмотри на каждую ситуацию и реши: продолжать работу или вмешаться.</p>
+        <div class="ku-space m"></div>
+
+        <div class="ku-row between">
+          <span class="ku-small ku-soft">Ситуация <b id="fr-sit-num">1</b> из 4</span>
+          <span class="fr-dots" id="fr-dots"><i class="fr-dot next"></i><i class="fr-dot"></i><i class="fr-dot"></i><i class="fr-dot"></i></span>
+        </div>
+        <div class="ku-space s"></div>
+
+        <!-- ── Ситуация 1 ── -->
+        <div class="ku-quiz-step active" id="sit-1">
+          <div class="ku-exercise" data-ku-id="t3-1" data-fr-sit="stop"
+            data-fb-title="Верно. Это нужно остановить."
+            data-fb-text="Для замороженных продуктов используются синие щипцы. Красные предназначены для готовых продуктов."
+            data-hint-title="Присмотрись к щипцам."
+            data-hint-text="Продукт в руках сотрудника замороженный. Вспомни, чем отличаются щипцы разного цвета.">
+            <!-- СЦЕНА: замороженные луковые кольца берут красными щипцами (AI-ART: «tongs») -->
+            <div class="fr-scene">
+              <svg viewBox="0 0 340 130" role="img" aria-label="Сотрудник берёт замороженные луковые кольца красными щипцами">
+                <rect x="0" y="0" width="340" height="130" fill="var(--ku-surface)"/>
+                <rect x="0" y="108" width="340" height="22" fill="var(--ku-surface-2)"/>
+                <path d="M0 108h340" stroke="var(--ku-border)" stroke-width="2"/>
+                <use href="#g-frozen-pack" x="26" y="44" width="64" height="64"/>
+                <text x="58" y="32" text-anchor="middle" font-size="11" font-weight="700" fill="var(--fr-blue)" font-family="var(--ku-font-body)">−18 °C</text>
+                <use href="#g-onion" x="98" y="50" width="58" height="58"/>
+                <!-- щипцы опускаются к продукту: их тип — суть ситуации -->
+                <g transform="rotate(16 128 54)"><use href="#g-tongs-red" x="98" y="12" width="58" height="58"/></g>
+                <g style="fill:none;stroke:var(--ku-danger);stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round">
+                  <use href="#i-alert" x="196" y="46" width="28" height="28"/>
+                </g>
+                <text x="272" y="66" text-anchor="middle" font-size="11" font-weight="700" fill="var(--ku-text-soft)" font-family="var(--ku-font-body)">не те щипцы</text>
+              </svg>
+              <span class="fr-scene__cap">Ситуация 1</span>
+            </div>
+            <div class="ku-space s"></div>
+            <p class="ku-prose">Сотрудник берёт замороженные луковые кольца красными щипцами.</p>
+            <div class="ku-space s"></div>
+            <div class="fr-verdicts">
+              <button class="fr-verdict" data-v="ok"><svg class="ku-ico"><use href="#i-circle-check"/></svg> Всё верно</button>
+              <button class="fr-verdict" data-v="stop"><svg class="ku-ico"><use href="#i-hand"/></svg> Остановить и исправить</button>
+            </div>
+            <div class="ku-feedback" id="fb-t3-1"></div>
+            <div class="ku-row center" style="margin-top:var(--ku-space-m)" id="next-t3-1" hidden>
+              <button class="ku-btn primary" onclick="frSit(2)">Следующая ситуация <svg class="ku-ico arrow"><use href="#i-right"/></svg></button>
+            </div>
+          </div>
+        </div>
+
+        <!-- ── Ситуация 2 ── -->
+        <div class="ku-quiz-step" id="sit-2">
+          <div class="ku-exercise" data-ku-id="t3-2" data-fr-sit="stop"
+            data-fb-title="Верно. Это нужно остановить."
+            data-fb-text="Для аллергенных продуктов нужно использовать оборудование с маркировкой аллергена."
+            data-hint-title="Посмотри на упаковку продукта."
+            data-hint-text="На ней стоит знак аллергена. Подумай, каким должно быть оборудование для такого продукта.">
+            <!-- СЦЕНА: аллергенный продукт готовят обычным оборудованием (AI-ART: «allergen») -->
+            <div class="fr-scene">
+              <svg viewBox="0 0 340 130" role="img" aria-label="Аллергенный продукт готовят обычными щипцами в обычной корзине">
+                <rect x="0" y="0" width="340" height="130" fill="var(--ku-surface)"/>
+                <rect x="0" y="108" width="340" height="22" fill="var(--ku-surface-2)"/>
+                <path d="M0 108h340" stroke="var(--ku-border)" stroke-width="2"/>
+                <use href="#g-allergen-pack" x="24" y="44" width="64" height="64"/>
+                <text x="56" y="32" text-anchor="middle" font-size="10" font-weight="700" fill="var(--ku__green-600)" font-family="var(--ku-font-body)">АЛЛЕРГЕН</text>
+                <use href="#g-tongs-blue" x="102" y="42" width="64" height="64"/>
+                <use href="#g-basket" x="164" y="44" width="62" height="62"/>
+                <g style="fill:none;stroke:var(--ku-danger);stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round">
+                  <use href="#i-alert" x="266" y="40" width="28" height="28"/>
+                </g>
+                <text x="280" y="88" text-anchor="middle" font-size="10.5" font-weight="700" fill="var(--ku-text-soft)" font-family="var(--ku-font-body)">без маркировки</text>
+              </svg>
+              <span class="fr-scene__cap">Ситуация 2</span>
+            </div>
+            <div class="ku-space s"></div>
+            <p class="ku-prose">Сотрудник готовит аллергенный продукт обычными щипцами и в обычной корзине.</p>
+            <div class="ku-space s"></div>
+            <div class="fr-verdicts">
+              <button class="fr-verdict" data-v="ok"><svg class="ku-ico"><use href="#i-circle-check"/></svg> Всё верно</button>
+              <button class="fr-verdict" data-v="stop"><svg class="ku-ico"><use href="#i-hand"/></svg> Остановить и исправить</button>
+            </div>
+            <div class="ku-feedback" id="fb-t3-2"></div>
+            <div class="ku-row center" style="margin-top:var(--ku-space-m)" id="next-t3-2" hidden>
+              <button class="ku-btn primary" onclick="frSit(3)">Следующая ситуация <svg class="ku-ico arrow"><use href="#i-right"/></svg></button>
+            </div>
+          </div>
+        </div>
+
+        <!-- ── Ситуация 3 ── -->
+        <div class="ku-quiz-step" id="sit-3">
+          <div class="ku-exercise" data-ku-id="t3-3" data-fr-sit="ok"
+            data-fb-title="Верно. Сотрудник поступил правильно."
+            data-fb-text="Продукты с дефектами нельзя отдавать Гостю. Менеджер смены поможет оформить списание."
+            data-hint-title="Подгоревший продукт действительно нельзя отдавать Гостю."
+            data-hint-text="Посмотри ещё раз, куда именно сотрудник его положил.">
+            <!-- СЦЕНА: подгоревшие наггетсы в пэне для списания (AI-ART: «waste») -->
+            <div class="fr-scene">
+              <svg viewBox="0 0 340 130" role="img" aria-label="Подгоревшие наггетсы переложены в специальный пэн для списания">
+                <rect x="0" y="0" width="340" height="130" fill="var(--ku-surface)"/>
+                <rect x="0" y="108" width="340" height="22" fill="var(--ku-surface-2)"/>
+                <path d="M0 108h340" stroke="var(--ku-border)" stroke-width="2"/>
+                <use href="#g-burnt" x="30" y="42" width="64" height="64"/>
+                <g fill="none" stroke="var(--ku-text-muted)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M108 76h30"/><path d="m130 68 8 8-8 8"/>
+                </g>
+                <use href="#g-waste-pan" x="152" y="40" width="70" height="70"/>
+                <rect x="238" y="62" width="80" height="24" rx="7" fill="var(--ku__ember-500)"/>
+                <text x="278" y="79" text-anchor="middle" font-size="12" font-weight="700" fill="var(--ku__white)" font-family="var(--ku-font-body)">СПИСАНИЕ</text>
+              </svg>
+              <span class="fr-scene__cap">Ситуация 3</span>
+            </div>
+            <div class="ku-space s"></div>
+            <p class="ku-prose">Сотрудник обнаружил подгоревшие наггетсы и положил их в специальный пэн для списания.</p>
+            <div class="ku-space s"></div>
+            <div class="fr-verdicts">
+              <button class="fr-verdict" data-v="ok"><svg class="ku-ico"><use href="#i-circle-check"/></svg> Всё верно</button>
+              <button class="fr-verdict" data-v="stop"><svg class="ku-ico"><use href="#i-hand"/></svg> Остановить и исправить</button>
+            </div>
+            <div class="ku-feedback" id="fb-t3-3"></div>
+            <div class="ku-row center" style="margin-top:var(--ku-space-m)" id="next-t3-3" hidden>
+              <button class="ku-btn primary" onclick="frSit(4)">Следующая ситуация <svg class="ku-ico arrow"><use href="#i-right"/></svg></button>
+            </div>
+          </div>
+        </div>
+
+        <!-- ── Ситуация 4 ── -->
+        <div class="ku-quiz-step" id="sit-4">
+          <div class="ku-exercise" data-ku-id="t3-4" data-fr-sit="stop"
+            data-fb-title="Верно. Это нужно остановить."
+            data-fb-text="После размещения продукта в PHU обязательно включи таймер."
+            data-hint-title="Продукт стоит в PHU — с этим всё в порядке."
+            data-hint-text="Проверь, что сотрудник сделал после этого. Как теперь узнать срок хранения продукта?">
+            <!-- СЦЕНА: продукт в PHU, таймер не включён (AI-ART: «phu») -->
+            <div class="fr-scene">
+              <svg viewBox="0 0 340 130" role="img" aria-label="Готовый продукт стоит в PHU, кнопка таймера не нажата">
+                <rect x="0" y="0" width="340" height="130" fill="var(--ku-surface)"/>
+                <rect x="0" y="108" width="340" height="22" fill="var(--ku-surface-2)"/>
+                <path d="M0 108h340" stroke="var(--ku-border)" stroke-width="2"/>
+                <use href="#g-phu-off" x="24" y="14" width="100" height="100"/>
+                <use href="#g-pan" x="140" y="46" width="64" height="64"/>
+                <use href="#g-nuggets" x="150" y="34" width="44" height="44"/>
+                <g fill="none" stroke="var(--ku-danger)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                  <use href="#i-timer" x="228" y="40" width="32" height="32"/>
+                </g>
+                <text x="278" y="86" text-anchor="middle" font-size="11" font-weight="700" fill="var(--ku-danger)" font-family="var(--ku-font-body)">таймер не нажат</text>
+              </svg>
+              <span class="fr-scene__cap">Ситуация 4</span>
+            </div>
+            <div class="ku-space s"></div>
+            <p class="ku-prose">Сотрудник поставил готовый продукт в PHU, но не нажал кнопку таймера.</p>
+            <div class="ku-space s"></div>
+            <div class="fr-verdicts">
+              <button class="fr-verdict" data-v="ok"><svg class="ku-ico"><use href="#i-circle-check"/></svg> Всё верно</button>
+              <button class="fr-verdict" data-v="stop"><svg class="ku-ico"><use href="#i-hand"/></svg> Остановить и исправить</button>
+            </div>
+            <div class="ku-feedback" id="fb-t3-4"></div>
+            <div class="ku-row center" style="margin-top:var(--ku-space-m)" id="next-t3-4" hidden>
+              <button class="ku-btn primary l" onclick="frNext()">К результату <svg class="ku-ico arrow"><use href="#i-right"/></svg></button>
+            </div>
+          </div>
+        </div>
+
+      </div>
+    </section>
+  </div>
+
+  <!-- ═══════════════ ФИНАЛЬНЫЙ ЭКРАН ═══════════════ -->
+  <div class="ku-page" id="ku-page-finish">
+    <section class="ku-section">
+      <div class="ku-wrap narrow ku-center">
+        <div class="ku-icon-badge solid" style="margin-inline:auto"><svg class="ku-ico"><use href="#i-trophy"/></svg></div>
+        <div class="ku-space s"></div>
+        <h2 class="ku-h1">Практика завершена!</h2>
+        <p class="ku-lead" id="fr-final-lead">Ты выполнил два заказа и проверил работу коллег на станции.</p>
+        <div class="ku-space m"></div>
+
+        <div class="fr-metrics">
+          <div class="ku-stat" style="text-align:left">
+            <div class="ku-stat__icon"><svg class="ku-ico l"><use href="#i-check-check"/></svg></div>
+            <div class="ku-stat__num" id="fr-final-first">0</div>
+            <div class="ku-stat__label">решений с первой попытки из 7</div>
+          </div>
+          <div class="ku-stat" style="text-align:left">
+            <div class="ku-stat__icon"><svg class="ku-ico l"><use href="#i-bulb"/></svg></div>
+            <div class="ku-stat__num" id="fr-final-hints">0</div>
+            <div class="ku-stat__label">разборов ошибок ты прочитал</div>
+          </div>
+        </div>
+        <div class="ku-space m"></div>
+
+        <div class="ku-card pad-l">
+          <h3 class="ku-h4" style="text-align:left">Теперь ты знаешь, как:</h3>
+          <div class="ku-space s"></div>
+          <div class="fr-done">
+            <div class="fr-done__item"><svg class="ku-ico"><use href="#i-circle-check"/></svg> готовить наггетсы и картофель фри;</div>
+            <div class="fr-done__item"><svg class="ku-ico"><use href="#i-circle-check"/></svg> выбирать правильные корзины и щипцы;</div>
+            <div class="fr-done__item"><svg class="ku-ico"><use href="#i-circle-check"/></svg> безопасно работать с горячим маслом;</div>
+            <div class="fr-done__item"><svg class="ku-ico"><use href="#i-circle-check"/></svg> контролировать качество и сроки хранения продуктов.</div>
+          </div>
+        </div>
+        <div class="ku-space m"></div>
+
+        <div style="text-align:left">
+          <span class="ku-eyebrow"><svg class="ku-ico s"><use href="#i-shield"/></svg> Главное правило</span>
+          <div class="ku-space s"></div>
+          <div class="fr-rules">
+            <div class="fr-rule">
+              <svg viewBox="0 0 48 48"><use href="#g-tongs-blue"/></svg>
+              <div><b>Замороженные продукты</b><span>синие щипцы</span></div>
+            </div>
+            <div class="fr-rule">
+              <svg viewBox="0 0 48 48"><use href="#g-tongs-red"/></svg>
+              <div><b>Готовые продукты</b><span>красные щипцы</span></div>
+            </div>
+            <div class="fr-rule">
+              <svg viewBox="0 0 48 48"><use href="#g-tongs-allergen"/></svg>
+              <div><b>Аллергенные продукты</b><span>оборудование с маркировкой аллергена</span></div>
+            </div>
+          </div>
+        </div>
+        <div class="ku-space l"></div>
+
+        <div class="ku-row center">
+          <button class="ku-btn primary l" data-ku-complete>
+            <svg class="ku-ico"><use href="#i-check"/></svg> Завершить тренажёр
+          </button>
+          <button class="ku-btn soft" onclick="frRestart()"><svg class="ku-ico"><use href="#i-refresh"/></svg> Пройти ещё раз</button>
+        </div>
+        <p class="ku-caption" style="margin-top:0.8em">Кнопка «Завершить тренажёр» передаёт в LMS статус «Пройден».</p>
+      </div>
+    </section>
+  </div>
+
+</main>
+
+<script src="js/kuds.js"></script>
+<script src="js/ku-scorm.js"></script>
+<script>
+/* ══════════════════════════════════════════════════════════════════════
+   ЛОГИКА ТРЕНАЖЁРА «ПРАКТИКА НА СТАНЦИИ ФРИТЮР»
+   ──────────────────────────────────────────────────────────────────────
+   Что здесь: переходы между заданиями, механика последовательности с
+   ловушками, вердикты «верно / остановить», разборы из сценария,
+   восстановление прогресса.
+   Чего здесь НЕТ: SCORM — им занимается js/ku-scorm.js (docs/SCORM.md).
+   ══════════════════════════════════════════════════════════════════════ */
+(function () {
+  "use strict";
+
+  /* Экраны практики. Метрики считаем по семи решениям (SCORED). */
+  var STEPS = [
+    { id: "t1",  label: "Задание 1 из 3" },
+    { id: "t2",  label: "Задание 2 из 3" },
+    { id: "t2q", label: "Задание 2 · продолжение" },
+    { id: "t3",  label: "Задание 3 из 3" }
+  ];
+  var SCORED = ["t1", "t2", "t2q", "t3-1", "t3-2", "t3-3", "t3-4"];
+  var SITS = ["t3-1", "t3-2", "t3-3", "t3-4"];
+
+  var st = { solved: {}, tried: {}, hints: 0 };
+
+  function $(id) { return document.getElementById(id); }
+  function stepIndex(id) { for (var i = 0; i < STEPS.length; i++) if (STEPS[i].id === id) return i; return -1; }
+  function stepDone(id) {
+    if (id === "t3") return SITS.every(function (s) { return st.solved[s]; });
+    return !!st.solved[id];
+  }
+
+  /* ══ НАВИГАЦИЯ ════════════════════════════════════════════════════ */
+  function renderStep(i) {
+    $("fr-step").textContent = i >= 0 && i < STEPS.length ? STEPS[i].label : "";
+    var pct = i < 0 ? 0 : Math.round(((i + 1) / (STEPS.length + 1)) * 100);
+    $("fr-bar").style.width = pct + "%";
+  }
+  function goStep(i) {
+    if (i >= STEPS.length) return goFinish();
+    renderStep(i);
+    kuNavigate(STEPS[i].id);
+    if (STEPS[i].id === "t3") frSit(firstUnsolvedSit());
+  }
+  function goFinish() {
+    renderFinish();
+    $("fr-step").textContent = "Практика завершена";
+    $("fr-bar").style.width = "100%";
+    kuNavigate("finish");
+  }
+  window.frStart = function () { goStep(0); };
+  window.frNext = function () {
+    var page = document.querySelector(".ku-page.active");
+    var id = page ? page.id.replace("ku-page-", "") : "";
+    goStep(stepIndex(id) + 1);
+  };
+  window.frResume = function () {
+    for (var i = 0; i < STEPS.length; i++) if (!stepDone(STEPS[i].id)) return goStep(i);
+    goFinish();
+  };
+
+  /* ══ ОБРАТНАЯ СВЯЗЬ (docs/MECHANICS.md §3) ════════════════════════ */
+  function feedback(id, ok, title, text) {
+    var fb = $(id);
+    if (!fb) return;
+    fb.className = "ku-feedback show " + (ok ? "correct" : "incorrect");
+    fb.innerHTML = '<svg class="ku-ico"><use href="#' + (ok ? "i-circle-check" : "i-circle-alert") + '"/></svg>' +
+      "<span><strong>" + title + "</strong> " + text + "</span>";
+  }
+  function clearFeedback(id) {
+    var fb = $(id);
+    if (fb) { fb.className = "ku-feedback"; fb.innerHTML = ""; }
+  }
+
+  /* Решение принято: прогресс, отчёт в LMS, кнопка «Дальше». */
+  function solve(qid, response) {
+    if (st.solved[qid]) return;
+    st.solved[qid] = true;
+    var next = $("next-" + qid);
+    if (next) next.hidden = false;
+    if (window.KU) {
+      KU.progress.markDone(qid);
+      KU.lms.interaction(qid, response || "ok", "correct");
+      KU.vars.set("fr-hints", st.hints);
+    }
+  }
+  function fail(qid) {
+    st.tried[qid] = true;
+    st.hints++;
+    if (window.KU) {
+      KU.lms.interaction(qid, "ошибка", "wrong");
+      KU.vars.set("fr-hints", st.hints);
+    }
+  }
+
+  /* ══ ЗАДАНИЯ 1–2 · ПОСЛЕДОВАТЕЛЬНОСТЬ С ЛОВУШКАМИ ════════════════
+     Пул перемешан (kuShuffle). Верная карточка в свой черёд встаёт в
+     цепочку, ловушка гаснет с разбором, верная не вовремя — подсказка
+     из data-hint текущего слота: намёк, а не ответ. */
+  function seqParts(ex) {
+    return {
+      chain: ex.querySelector("[data-fr-chain]"),
+      pool: ex.querySelector("[data-fr-pool]"),
+      count: ex.querySelector("[data-fr-count]"),
+      slots: ex.querySelectorAll("[data-fr-chain] .fr-slot")
+    };
+  }
+  function seqFilled(ex) { return ex.querySelectorAll("[data-fr-chain] .fr-slot.correct").length; }
+
+  function markNextSlot(ex) {
+    var p = seqParts(ex);
+    var done = seqFilled(ex);
+    p.slots.forEach(function (s, i) { s.classList.toggle("next", i === done); });
+    p.count.textContent = done + " / " + p.slots.length;
+  }
+
+  function fillSlot(slot, card) {
+    slot.classList.add("correct");
+    slot.classList.remove("next");
+    slot.querySelector(".fr-slot__text").textContent = card.querySelector(".fr-card__text").textContent.trim();
+    slot.querySelector(".fr-slot__ico").innerHTML = '<use href="#' + card.getAttribute("data-ico") + '"/>';
+  }
+
+  function initSeq(ex) {
+    var p = seqParts(ex);
+    kuShuffle(p.pool);
+    markNextSlot(ex);
+  }
+
+  function onSeqCard(card) {
+    var ex = card.closest("[data-fr-seq]");
+    var qid = ex.getAttribute("data-fr-seq");
+    if (st.solved[qid]) return;
+    var p = seqParts(ex);
+    var done = seqFilled(ex);
+
+    /* Ловушка: разбор из сценария, карточка выбывает */
+    if (card.hasAttribute("data-trap")) {
+      feedback("fb-" + qid, false, card.getAttribute("data-fb-title"), card.getAttribute("data-fb-text"));
+      card.classList.add("wrong", "rejected");
+      setTimeout(function () { card.classList.remove("wrong"); }, 500);
+      card.disabled = true;
+      return fail(qid);
+    }
+
+    /* Верное действие, но не в свой черёд: подсказка текущего шага */
+    var seq = parseInt(card.getAttribute("data-seq"), 10);
+    if (seq !== done + 1) {
+      feedback("fb-" + qid, false, "Действие верное, но не сейчас.", p.slots[done].getAttribute("data-hint"));
+      card.classList.add("wrong");
+      setTimeout(function () { card.classList.remove("wrong"); }, 500);
+      return fail(qid);
+    }
+
+    /* Верное действие в свой черёд */
+    fillSlot(p.slots[done], card);
+    card.classList.add("done");
+    card.disabled = true;
+    done++;
+    markNextSlot(ex);
+
+    if (done < p.slots.length) {
+      clearFeedback("fb-" + qid);
+      return;
+    }
+    /* Цепочка собрана */
+    feedback("fb-" + qid, true, ex.getAttribute("data-ok-title"), ex.getAttribute("data-ok-text"));
+    p.pool.querySelectorAll(".fr-card").forEach(function (b) { b.disabled = true; });
+    solve(qid, "последовательность собрана");
+  }
+
+  /* ══ ЗАДАНИЕ 3 · ЧЕТЫРЕ СИТУАЦИИ ═════════════════════════════════ */
+  function firstUnsolvedSit() {
+    for (var i = 0; i < SITS.length; i++) if (!st.solved[SITS[i]]) return i + 1;
+    return SITS.length;
+  }
+  window.frSit = function (n) {
+    document.querySelectorAll("#ku-page-t3 .ku-quiz-step").forEach(function (s) { s.classList.remove("active"); });
+    var step = $("sit-" + n);
+    if (step) step.classList.add("active");
+    $("fr-sit-num").textContent = n;
+    [].forEach.call($("fr-dots").children, function (d, i) {
+      d.classList.toggle("correct", !!st.solved[SITS[i]]);
+      d.classList.toggle("next", i === n - 1 && !st.solved[SITS[i]]);
+    });
+    if (step) step.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  };
+
+  function onVerdict(btn) {
+    var ex = btn.closest("[data-fr-sit]");
+    if (!ex) return;
+    var qid = ex.getAttribute("data-ku-id");
+    if (st.solved[qid]) return;
+    var ok = ex.getAttribute("data-fr-sit") === btn.getAttribute("data-v");
+    if (!ok) {
+      feedback("fb-" + qid, false, ex.getAttribute("data-hint-title"), ex.getAttribute("data-hint-text"));
+      btn.classList.add("wrong");
+      setTimeout(function () { btn.classList.remove("wrong"); }, 500);
+      btn.disabled = true;
+      return fail(qid);
+    }
+    btn.classList.add("correct");
+    ex.querySelectorAll(".fr-verdict").forEach(function (b) { b.disabled = true; });
+    feedback("fb-" + qid, true, ex.getAttribute("data-fb-title"), ex.getAttribute("data-fb-text"));
+    solve(qid, btn.getAttribute("data-v"));
+    var idx = SITS.indexOf(qid);
+    [].forEach.call($("fr-dots").children, function (d, i) {
+      if (i === idx) { d.classList.add("correct"); d.classList.remove("next"); }
+    });
+  }
+
+  /* ══ МИНИ-ВОПРОС · ВЫБОР ВАРИАНТА ════════════════════════════════
+     Подсветку .correct/.wrong ставит kuds.js (словарь состояний ДС),
+     здесь — разбор из сценария и переход. */
+  function onChoice(btn) {
+    var ex = btn.closest("[data-fr-q]");
+    if (!ex) return;
+    var qid = ex.getAttribute("data-fr-q");
+    if (st.solved[qid]) return;
+    var ok = btn.getAttribute("data-correct") === "1";
+    feedback("fb-" + qid, ok, btn.getAttribute("data-fb-title"), btn.getAttribute("data-fb-text"));
+    if (ok) {
+      ex.querySelectorAll(".ku-choice").forEach(function (b) { b.disabled = true; });
+      solve(qid, btn.querySelector(".ku-choice__body").textContent.trim().slice(0, 120));
+    } else {
+      btn.disabled = true;     // отклонённый вариант гаснет, экран живёт
+      fail(qid);
+    }
+  }
+
+  /* ══ ОДИН ОБРАБОТЧИК НА ВСЕ КЛИКИ ════════════════════════════════ */
+  document.addEventListener("click", function (e) {
+    var card = e.target.closest(".fr-card");
+    if (card && !card.disabled) return onSeqCard(card);
+    var verdict = e.target.closest(".fr-verdict");
+    if (verdict && !verdict.disabled) return onVerdict(verdict);
+    var choice = e.target.closest(".ku-choice");
+    if (choice && !choice.disabled) return onChoice(choice);
+  });
+
+  /* ══ ФИНАЛ ═══════════════════════════════════════════════════════ */
+  function renderFinish() {
+    var first = SCORED.filter(function (id) { return st.solved[id] && !st.tried[id]; }).length;
+    $("fr-final-first").textContent = first;
+    $("fr-final-hints").textContent = st.hints;
+    $("fr-final-lead").textContent = st.hints === 0
+      ? "Ты выполнил оба заказа и проверил работу коллег без единой ошибки."
+      : "Ты выполнил оба заказа и проверил работу коллег. Разборы, которые встретились по пути, — как раз то, что чаще всего путают на станции.";
+  }
+
+  /* ══ ВОССТАНОВЛЕНИЕ ПРОГРЕССА ════════════════════════════════════
+     Прогресс упражнений хранит ku-scorm.js (data-ku-id), здесь —
+     только приведение экранов к сохранённому состоянию. */
+  function applySolved() {
+    document.querySelectorAll("[data-fr-seq]").forEach(function (ex) {
+      var qid = ex.getAttribute("data-fr-seq");
+      if (!st.solved[qid]) return;
+      var p = seqParts(ex);
+      p.pool.querySelectorAll(".fr-card[data-seq]").forEach(function (card) {
+        var i = parseInt(card.getAttribute("data-seq"), 10) - 1;
+        fillSlot(p.slots[i], card);
+        card.classList.add("done");
+      });
+      p.pool.querySelectorAll(".fr-card").forEach(function (b) { b.disabled = true; });
+      markNextSlot(ex);
+      var next = $("next-" + qid);
+      if (next) next.hidden = false;
+    });
+    document.querySelectorAll("[data-fr-q]").forEach(function (ex) {
+      var qid = ex.getAttribute("data-fr-q");
+      if (!st.solved[qid]) return;
+      ex.querySelectorAll(".ku-choice").forEach(function (b) {
+        if (b.getAttribute("data-correct") === "1") b.classList.add("correct");
+        b.disabled = true;
+      });
+      var next = $("next-" + qid);
+      if (next) next.hidden = false;
+    });
+    document.querySelectorAll("[data-fr-sit]").forEach(function (ex) {
+      var qid = ex.getAttribute("data-ku-id");
+      if (!st.solved[qid]) return;
+      ex.querySelectorAll(".fr-verdict").forEach(function (b) {
+        if (b.getAttribute("data-v") === ex.getAttribute("data-fr-sit")) b.classList.add("correct");
+        b.disabled = true;
+      });
+      var next = $("next-" + qid);
+      if (next) next.hidden = false;
+    });
+  }
+
+  document.addEventListener("ku:ready", function () {
+    var h = parseInt(KU.vars.get("fr-hints"), 10);
+    if (!isNaN(h)) st.hints = h;
+    var done = 0;
+    SCORED.forEach(function (id) { if (KU.progress.isDone(id)) { st.solved[id] = true; done++; } });
+    if (!done) return;
+    applySolved();
+    var nextStep = null;
+    for (var i = 0; i < STEPS.length; i++) if (!stepDone(STEPS[i].id)) { nextStep = STEPS[i]; break; }
+    $("fr-resume-text").textContent = nextStep ? "Продолжить · " + nextStep.label : "К результату";
+    $("fr-resume").hidden = false;
+  });
+
+  /* ══ ПРОЙТИ ЕЩЁ РАЗ ══════════════════════════════════════════════ */
+  window.frRestart = function () {
+    st = { solved: {}, tried: {}, hints: 0 };
+    if (window.KU) {
+      SCORED.forEach(function (id) { delete KU.state.done[id]; });
+      KU.vars.set("fr-hints", 0);
+      KU.save();
+    }
+    document.querySelectorAll(".ku-exercise").forEach(function (ex) { ex.classList.remove("is-done"); });
+    document.querySelectorAll(".fr-card, .fr-verdict, .ku-choice").forEach(function (b) {
+      b.disabled = false;
+      b.classList.remove("correct", "wrong", "rejected", "done");
+    });
+    document.querySelectorAll(".fr-slot").forEach(function (s, i) {
+      s.classList.remove("correct", "next");
+      s.querySelector(".fr-slot__ico").innerHTML = "";
+      s.querySelector(".fr-slot__text").textContent = "Шаг " + (parseInt(s.querySelector(".fr-slot__num").textContent, 10));
+    });
+    document.querySelectorAll(".ku-feedback").forEach(function (fb) { fb.className = "ku-feedback"; fb.innerHTML = ""; });
+    document.querySelectorAll("[id^='next-']").forEach(function (n) { n.hidden = true; });
+    document.querySelectorAll("[data-fr-seq]").forEach(initSeq);
+    frSit(1);
+    $("fr-resume").hidden = true;
+    renderStep(-1);
+    kuNavigate("start");
+  };
+
+  /* ══ СТАРТ ═══════════════════════════════════════════════════════ */
+  document.addEventListener("DOMContentLoaded", function () {
+    document.querySelectorAll("[data-fr-seq]").forEach(initSeq);
+    renderStep(-1);
+  });
+})();
+</script>
+</body>
+</html>
